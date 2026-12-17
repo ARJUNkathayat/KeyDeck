@@ -1,0 +1,131 @@
+import { z } from "zod";
+import {
+  checkSlidingWindowRateLimit,
+  createRateLimitResponse,
+  getClientIp,
+} from "@/lib/router/server-rate-limit";
+import { relayUpstreamSse } from "@/lib/router/sse-proxy";
+import type { ProviderId } from "@/types/domain";
+
+export const runtime = "edge";
+
+const DEMO_LIMIT_PER_DAY = 5;
+const DEMO_WINDOW_MS = 24 * 60 * 60_000;
+
+const DemoRequestSchema = z.object({
+  messages: z
+    .array(
+      z.object({
+        role: z.enum(["system", "user", "assistant"]),
+        content: z.string().min(1).max(4_000),
+      })
+    )
+    .min(1)
+    .max(8),
+});
+
+interface DemoRouteConfig {
+  provider: ProviderId;
+  model: string;
+  apiKey: string;
+}
+
+function getDemoConfig(): DemoRouteConfig | null {
+  const geminiKey = process.env.DEMO_GEMINI_API_KEY?.trim();
+  if (geminiKey) {
+    return { provider: "gemini", model: "gemini-2.5-flash-lite", apiKey: geminiKey };
+  }
+  const groqKey = process.env.DEMO_GROQ_API_KEY?.trim();
+  if (groqKey) {
+    return { provider: "groq", model: "llama-3.1-8b-instant", apiKey: groqKey };
+  }
+  const openRouterKey = process.env.DEMO_OPENROUTER_API_KEY?.trim();
+  if (openRouterKey) {
+    return { provider: "openrouter", model: "openrouter/free", apiKey: openRouterKey };
+  }
+  return null;
+}
+
+export async function GET(req: Request): Promise<Response> {
+  const cfg = getDemoConfig();
+  if (!cfg) {
+    return Response.json(
+      { enabled: false, limit: DEMO_LIMIT_PER_DAY, remaining: 0 },
+      { status: 200, headers: { "Cache-Control": "no-store" } }
+    );
+  }
+
+  const ip = getClientIp(req);
+  // Peek remaining without consuming by checking reset state via a zero-cost read?
+  // checkSlidingWindowRateLimit mutates timestamps, so track demo reads separately if needed;
+  // here we return limit & enabled cleanly so GET never consumes a user's trial message.
+  void ip;
+  return Response.json(
+    {
+      enabled: true,
+      provider: cfg.provider,
+      model: cfg.model,
+      limit: DEMO_LIMIT_PER_DAY,
+    },
+    { status: 200, headers: { "Cache-Control": "no-store" } }
+  );
+}
+
+export async function POST(req: Request): Promise<Response> {
+  const cfg = getDemoConfig();
+  if (!cfg) {
+    return Response.json(
+      {
+        error:
+          "Guest demo is not configured on this server. Add your own free API key in Key Manager (takes 20 seconds).",
+      },
+      { status: 503, headers: { "Cache-Control": "no-store" } }
+    );
+  }
+
+  const ip = getClientIp(req);
+  const rl = checkSlidingWindowRateLimit({
+    key: `demo:ip:${ip}`,
+    limit: DEMO_LIMIT_PER_DAY,
+    windowMs: DEMO_WINDOW_MS,
+  });
+
+  if (!rl.allowed) {
+    return createRateLimitResponse(rl);
+  }
+
+  let bodyJson: unknown;
+  try {
+    bodyJson = await req.json();
+  } catch {
+    return Response.json(
+      { error: "Invalid JSON payload." },
+      { status: 400, headers: { "Cache-Control": "no-store" } }
+    );
+  }
+
+  const parsed = DemoRequestSchema.safeParse(bodyJson);
+  if (!parsed.success) {
+    return Response.json(
+      { error: parsed.error.issues[0]?.message ?? "Invalid trial request." },
+      { status: 400, headers: { "Cache-Control": "no-store" } }
+    );
+  }
+
+  return relayUpstreamSse(
+    req,
+    cfg.apiKey,
+    {
+      provider: cfg.provider,
+      model: cfg.model,
+      messages: parsed.data.messages,
+      temperature: 0.4,
+      maxTokens: 1024,
+    },
+    {
+      "X-Demo-Remaining": String(rl.remaining),
+      "X-Demo-Provider": cfg.provider,
+      "X-Demo-Model": cfg.model,
+    }
+  );
+}

@@ -1,0 +1,220 @@
+@import "tailwindcss";
+
+:root {
+  color-scheme: dark;
+  --bg-canvas: #08090a;
+  --bg-rail: #0d0e11;
+  --bg-surface: #121316;
+  --bg-elevated: #17181c;
+  --border-subtle: rgba(255, 255, 255, 0.075);
+  --border-strong: rgba(255, 255, 255, 0.14);
+  --text-primary: #f7f8f8;
+  --text-secondary: #8a8f98;
+  --text-muted: #5e646e;
+  --accent-ivory: #f7f8f8;
+  --accent-clay: #c97856;
+  --accent-sage: #7fa68c;
+  --accent-amber: #d4a756;
+  --accent-coral: #d47a7a;
+}
+
+html.lenis,
+html.lenis body {
+  height: auto;
+}
+
+.lenis.lenis-smooth {
+  scroll-behavior: auto !important;
+}
+
+.lenis.lenis-smooth [data-lenis-prevent] {
+  overscroll-behavior: contain;
+}
+
+body {
+  background-color: var(--bg-canvas);
+  color: var(--text-primary);
+  font-family: var(--font-sans), ui-sans-serif, system-ui, -apple-system,
+    BlinkMacSystemFont, "Segoe UI", Roboto, sans-serif;
+  font-feature-settings: "cv02", "cv03", "cv04", "cv11";
+}
+
+.font-editorial {
+  font-family: var(--font-serif), Georgia, Cambria, "Times New Roman", serif;
+}
+
+.font-mono {
+  font-family: var(--font-mono), ui-monospace, SFMono-Regular, Menlo, Monaco,
+    Consolas, monospace;
+}
+
+/* Editorial Markdown Typography */
+.prose-editorial {
+  color: #e6e8eb;
+  font-size: 0.9375rem;
+  line-height: 1.72;
+}
+
+.prose-editorial > *:first-child {
+  margin-top: 0;
+}
+
+.prose-editorial > *:last-child {
+  margin-bottom: 0;
+}
+
+.prose-editorial h1,
+.prose-editorial h2,
+.prose-editorial h3,
+.prose-editorial h4 {
+  color: #f7f8f8;
+  font-weight: 600;
+  letter-spacing: -0.015em;
+  margin-top: 1.35em;
+  margin-bottom: 0.5em;
+  line-height: 1.35;
+}
+
+.prose-editorial h1 {
+  font-size: 1.25rem;
+}
+
+.prose-editorial h2 {
+  font-size: 1.1rem;
+  padding-bottom: 0.35rem;
+  border-bottom: 1px solid rgba(255, 255, 255, 0.08);
+}
+
+.prose-editorial h3 {
+  font-size: 0.975rem;
+}
+
+.prose-editorial p {
+  margin-top: 0.65em;
+  margin-bottom: 0.65em;
+}
+
+.prose-editorial ul,
+.prose-editorial ol {
+  margin-top: 0.55em;
+  margin-bottom: 0.75em;
+  padding-left: 1.35rem;
+}
+
+.prose-editorial ul {
+  list-style-type: disc;
+}
+
+.prose-editorial ol {
+  list-style-type: decimal;
+}
+
+.prose-editorial li {
+  margin-top: 0.25em;
+  margin-bottom: 0.25em;
+}
+
+.prose-editorial li::marker {
+  color: #6c727d;
+}
+
+.prose-editorial strong {
+  color: #ffffff;
+  font-weight: 600;
+}
+
+.prose-editorial blockquote {
+  margin: 0.9em 0;
+  padding: 0.25rem 0 0.25rem 0.9rem;
+  border-left: 2px solid rgba(255, 255, 255, 0.25);
+  color: #b1b5bd;
+}
+
+.prose-editorial a {
+  color: #f7f8f8;
+  text-decoration: underline;
+  text-decoration-color: rgba(255, 255, 255, 0.35);
+  text-underline-offset: 3px;
+}
+
+.prose-editorial a:hover {
+  color: #ffffff;
+  text-decoration-color: #ffffff;
+}
+
+.prose-editorial code {
+  font-family: var(--font-mono), ui-monospace, monospace;
+  font-size: 0.84em;
+  color: #e2e4e9;
+  background-color: rgba(255, 255, 255, 0.06);
+  border: 1px solid rgba(255, 255, 255, 0.08);
+  padding: 0.12rem 0.35rem;
+  border-radius: 0.35rem;
+}
+
+.prose-editorial pre {
+  margin: 0.9em 0;
+  overflow-x: auto;
+  border-radius: 0.75rem;
+  border: 1px solid rgba(255, 255, 255, 0.08);
+  background-color: #0d0e11;
+  padding: 0.9rem 1rem;
+  font-size: 0.8125rem;
+  line-height: 1.6;
+}
+
+.prose-editorial pre code {
+  background: transparent;
+  border: none;
+  padding: 0;
+  color: #dfe2e8;
+  font-size: inherit;
+}
+
+.prose-editorial table {
+  width: 100%;
+  margin: 1em 0;
+  border-collapse: collapse;
+  font-size: 0.84rem;
+}
+
+.prose-editorial th,
+.prose-editorial td {
+  border: 1px solid rgba(255, 255, 255, 0.08);
+  padding: 0.5rem 0.75rem;
+  text-align: left;
+}
+
+.prose-editorial th {
+  background-color: #131418;
+  color: #f7f8f8;
+  font-weight: 600;
+}
+
+.prose-editorial td {
+  background-color: #0e0f12;
+}
+
+.prose-editorial hr {
+  border: 0;
+  border-top: 1px solid rgba(255, 255, 255, 0.08);
+  margin: 1.25em 0;
+}
+
+::-webkit-scrollbar {
+  width: 6px;
+  height: 6px;
+}
+
+::-webkit-scrollbar-track {
+  background: transparent;
+}
+
+::-webkit-scrollbar-thumb {
+  background: rgba(255, 255, 255, 0.12);
+  border-radius: 9999px;
+}
+
+::-webkit-scrollbar-thumb:hover {
+  background: rgba(255, 255, 255, 0.22);
+}
