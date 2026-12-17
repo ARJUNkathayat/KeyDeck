@@ -4,7 +4,11 @@ import { DOMParser as XmlDomParser } from "@xmldom/xmldom";
 import JSZip from "jszip";
 import { buildDocumentAndChunks, splitTextWithOverlap } from "../src/lib/rag/chunker";
 import { preprocessImagePixels } from "../src/lib/rag/ocr";
-import { extractPptxSlideData, parsePptxBuffer } from "../src/lib/rag/parsers";
+import {
+  extractPptxSlideData,
+  extractPptxSlideImages,
+  parsePptxBuffer,
+} from "../src/lib/rag/parsers";
 import { groupPdfTextItemsByColumns } from "../src/lib/rag/pdf-layout";
 
 // Provide DOMParser for Node test runs
@@ -213,4 +217,29 @@ test("Priority 4 (Item 11): boilerplate lines repeated in >50% of slides are str
     assert.equal(chunks[i].text.includes("University Copyright Notice"), false);
     assert.ok(chunks[i].text.includes(`Unique slide content for topic ${i + 1}.`));
   }
+});
+
+test("extractPptxSlideImages extracts slide diagrams >= 2.5KB and skips tiny icons", async () => {
+  const zip = new JSZip();
+  zip.file(
+    "ppt/slides/slide1.xml",
+    `<?xml version="1.0" encoding="UTF-8"?><p:sld xmlns:p="http://schemas.openxmlformats.org/presentationml/main" xmlns:a="http://schemas.openxmlformats.org/drawingml/main"><p:cSld><p:spTree><p:sp><p:txBody><a:p><a:r><a:t>LSTM Diagram</a:t></a:r></a:p></p:txBody></p:sp></p:spTree></p:cSld></p:sld>`
+  );
+  zip.file(
+    "ppt/slides/_rels/slide1.xml.rels",
+    `<?xml version="1.0" encoding="UTF-8"?><Relationships xmlns="http://schemas.openxmlformats.org/package/2006/relationships"><Relationship Id="rId1" Target="../media/image1.png"/><Relationship Id="rId2" Target="../media/image2.jpg"/></Relationships>`
+  );
+  // Tiny 100-byte bullet icon (must be skipped)
+  zip.file("ppt/media/image1.png", new Uint8Array(100));
+  // Real 3.2 KB diagram image (must be extracted)
+  zip.file("ppt/media/image2.jpg", new Uint8Array(3200).fill(7));
+
+  const buf = await zip.generateAsync({ type: "arraybuffer" });
+  const media = await extractPptxSlideImages(buf);
+
+  assert.equal(media.length, 1);
+  assert.equal(media[0].slideNumber, 1);
+  assert.equal(media[0].title, "LSTM Diagram");
+  assert.equal(media[0].images.length, 1);
+  assert.ok(media[0].images[0].startsWith("data:image/jpeg;base64,"));
 });

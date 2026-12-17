@@ -16,16 +16,22 @@ import {
   Loader2,
   Paperclip,
   Search,
+  Sparkles,
   Trash2,
   X,
 } from "lucide-react";
-import { listChunksForDocuments } from "@/lib/db/repositories";
+import {
+  appendUnitVisionDescription,
+  listChunksForDocuments,
+} from "@/lib/db/repositories";
+import { extractPptxSlideImages } from "@/lib/rag/parsers";
 import {
   reconstructUnitsFromChunks,
   splitUnitsIntoPasteParts,
   type TextExportPart,
 } from "@/lib/rag/text-export";
-import type { DocumentChunk, DocumentRecord } from "@/types/domain";
+import { runRoutedChatStream } from "@/lib/router/smart-router";
+import type { DocumentChunk, DocumentRecord, ProviderId } from "@/types/domain";
 
 interface SyllabusDrawerProps {
   open: boolean;
@@ -49,6 +55,10 @@ interface SyllabusDrawerProps {
     mode: "exam" | "visual-note"
   ) => Promise<void>;
   onPasteTextToComposer: (text: string) => void;
+  getDocFile?: (docId: string) => File | undefined;
+  preferredProvider?: "auto" | ProviderId;
+  preferredModel?: string;
+  activeKeyCount?: number;
 }
 
 export function SyllabusDrawer({
@@ -65,6 +75,10 @@ export function SyllabusDrawer({
   onToggleUnitCovered,
   onStudyRange,
   onPasteTextToComposer,
+  getDocFile,
+  preferredProvider = "auto",
+  preferredModel,
+  activeKeyCount = 0,
 }: SyllabusDrawerProps) {
   const [selectedDocId, setSelectedDocId] = useState<string | null>(null);
   const [activeTab, setActiveTab] = useState<"syllabus" | "extract">(initialTab);
@@ -85,6 +99,9 @@ export function SyllabusDrawer({
   const [maxTokensPerPart, setMaxTokensPerPart] = useState<number>(3500);
   const [copiedId, setCopiedId] = useState<string | null>(null);
   const [previewPartNum, setPreviewPartNum] = useState<number | null>(null);
+  const [visionBusy, setVisionBusy] = useState(false);
+  const [visionStatus, setVisionStatus] = useState<string | null>(null);
+  const [visionError, setVisionError] = useState<string | null>(null);
 
   const attachedDocs = allDocuments.filter((d) => attachedDocIds.includes(d.id));
   const activeDoc =
@@ -170,6 +187,92 @@ export function SyllabusDrawer({
     a.download = `${baseName}-extracted.txt`;
     a.click();
     URL.revokeObjectURL(url);
+  };
+
+  const sessionDocFile = activeDoc ? getDocFile?.(activeDoc.id) : undefined;
+
+  const handleEnrichImagesWithAi = async (fileOverride?: File) => {
+    if (!activeDoc) return;
+    const targetFile = fileOverride ?? sessionDocFile;
+    if (!targetFile) {
+      setVisionError("Select the .pptx file to extract embedded slide images.");
+      return;
+    }
+    if (activeKeyCount <= 0) {
+      setVisionError("Add a working Vision API key (e.g. Gemini or OpenRouter) first.");
+      return;
+    }
+
+    setVisionBusy(true);
+    setVisionError(null);
+    setVisionStatus("Scanning slides for diagrams and images...");
+
+    try {
+      const buf = await targetFile.arrayBuffer();
+      const mediaSlides = await extractPptxSlideImages(buf, fromUnit, toUnit);
+      const existingByUnit = new Map(
+        reconstructedUnits.map((u) => [u.unitNumber, u.text])
+      );
+      const pending = mediaSlides.filter((s) => {
+        const currentText = existingByUnit.get(s.slideNumber) ?? "";
+        return !currentText.includes("[AI Visual Description]:");
+      });
+
+      if (pending.length === 0) {
+        setVisionStatus(
+          mediaSlides.length === 0
+            ? "No large diagrams or slide images found in this range."
+            : "All slide images in this range are already described."
+        );
+        return;
+      }
+
+      let describedCount = 0;
+      for (let i = 0; i < pending.length; i += 1) {
+        const item = pending[i];
+        setVisionStatus(
+          `Explaining Slide ${item.slideNumber} images (${i + 1}/${pending.length})...`
+        );
+
+        const res = await runRoutedChatStream({
+          preferredProvider,
+          preferredModel,
+          systemPrompt:
+            "You convert presentation slide diagrams, charts, screenshots, and formulas into concise, structured study text so a text-only AI can understand the slide completely. Describe only what is shown in the images.",
+          pinnedFacts: [],
+          history: [
+            {
+              role: "user",
+              content: `Describe the embedded diagram(s)/image(s) on Slide ${item.slideNumber} ("${item.title}") clearly in bullet points or concise equations.`,
+              images: item.images,
+            },
+          ],
+          temperature: 0.2,
+          onDelta: () => {},
+        });
+
+        if (res.text.trim()) {
+          await appendUnitVisionDescription(
+            activeDoc.id,
+            item.slideNumber,
+            res.text.trim()
+          );
+          describedCount += 1;
+        }
+      }
+
+      const refreshed = await listChunksForDocuments([activeDoc.id]);
+      setDocChunks(refreshed);
+      setVisionStatus(
+        `Added AI image descriptions to ${describedCount} slide(s). Ready to copy or download.`
+      );
+    } catch (err) {
+      setVisionError(
+        err instanceof Error ? err.message : "Failed to explain slide images."
+      );
+    } finally {
+      setVisionBusy(false);
+    }
   };
 
   return (
@@ -621,6 +724,55 @@ export function SyllabusDrawer({
                     </button>
                   </div>
                 </div>
+
+                {activeDoc.unitType === "slide" && (
+                  <div className="space-y-2 border-t border-white/[0.07] pt-2.5">
+                    <div className="flex flex-wrap items-center justify-between gap-2">
+                      <span className="text-[11px] text-[#8E8B82]">
+                        Have diagrams/screenshots inside slides? Convert them to text with Vision AI:
+                      </span>
+                      {sessionDocFile ? (
+                        <button
+                          type="button"
+                          disabled={visionBusy}
+                          onClick={() => void handleEnrichImagesWithAi()}
+                          className="inline-flex items-center gap-1.5 rounded-lg border border-[#c97856]/40 bg-[#c97856]/15 px-2.5 py-1 text-[11px] font-medium text-[#e8c5b5] transition hover:bg-[#c97856]/25 disabled:opacity-50"
+                        >
+                          {visionBusy ? (
+                            <Loader2 className="h-3.5 w-3.5 animate-spin" />
+                          ) : (
+                            <Sparkles className="h-3.5 w-3.5" />
+                          )}
+                          {visionBusy ? "Analyzing Images..." : "Explain Slide Images (AI)"}
+                        </button>
+                      ) : (
+                        <label className="inline-flex cursor-pointer items-center gap-1.5 rounded-lg border border-white/[0.1] bg-[#161614] px-2.5 py-1 text-[11px] font-medium text-[#ECEAE4] transition hover:border-white/[0.2]">
+                          <Sparkles className="h-3.5 w-3.5 text-[#c97856]" />
+                          <span>Select .pptx for AI Image Scan</span>
+                          <input
+                            type="file"
+                            accept=".pptx"
+                            disabled={visionBusy}
+                            onChange={(e) => {
+                              const f = e.target.files?.[0];
+                              if (f) {
+                                void handleEnrichImagesWithAi(f);
+                                e.target.value = "";
+                              }
+                            }}
+                            className="hidden"
+                          />
+                        </label>
+                      )}
+                    </div>
+                    {visionStatus && (
+                      <p className="text-[11px] text-[#95B6A0]">{visionStatus}</p>
+                    )}
+                    {visionError && (
+                      <p className="text-[11px] text-[#D47A7A]">{visionError}</p>
+                    )}
+                  </div>
+                )}
               </div>
 
               {loadingChunks ? (

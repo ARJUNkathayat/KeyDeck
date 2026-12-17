@@ -247,6 +247,30 @@ export async function listChunksForDocuments(
   return nested.flat().sort((a, b) => a.chunkIndex - b.chunkIndex);
 }
 
+export async function appendUnitVisionDescription(
+  documentId: string,
+  unitNumber: number,
+  descriptionText: string
+): Promise<void> {
+  const clean = descriptionText.trim();
+  if (!clean) return;
+  const db = await getByokDb();
+  const chunks = await db.getAllFromIndex("chunks", "by-document", documentId);
+  const unitChunks = chunks
+    .filter((c) => c.unitNumber === unitNumber)
+    .sort((a, b) => a.chunkIndex - b.chunkIndex);
+  if (unitChunks.length === 0) return;
+
+  const target = unitChunks[unitChunks.length - 1];
+  if (target.text.includes("[AI Visual Description]:")) return;
+  const updatedText = `${target.text}\n\n[AI Visual Description]:\n${clean}`;
+  await db.put("chunks", {
+    ...target,
+    text: updatedText,
+    tokenCount: Math.ceil(updatedText.length / 3.5) + 4,
+  });
+}
+
 export async function deleteDocument(documentId: string): Promise<void> {
   const db = await getByokDb();
   const chunks = await db.getAllFromIndex("chunks", "by-document", documentId);

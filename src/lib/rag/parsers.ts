@@ -290,6 +290,92 @@ export async function parsePptxBuffer(
   return { unitType: "slide", units };
 }
 
+export interface ExtractedSlideMedia {
+  slideNumber: number;
+  title: string;
+  images: string[];
+}
+
+function uint8ToBase64(bytes: Uint8Array): string {
+  let binary = "";
+  const chunkSize = 0x8000;
+  for (let i = 0; i < bytes.length; i += chunkSize) {
+    binary += String.fromCharCode(...bytes.subarray(i, i + chunkSize));
+  }
+  return btoa(binary);
+}
+
+/**
+ * Extracts embedded slide images (PNG/JPG/WEBP) from a PPTX buffer for AI Vision enrichment.
+ * Skips tiny (< 2.5 KB) decorative icons/bullets and caps at 3 images per slide.
+ */
+export async function extractPptxSlideImages(
+  buffer: ArrayBuffer,
+  fromSlide?: number,
+  toSlide?: number
+): Promise<ExtractedSlideMedia[]> {
+  const zip = await JSZip.loadAsync(buffer);
+  const slideEntries = Object.keys(zip.files)
+    .map((name) => {
+      const match = /^ppt\/slides\/slide(\d+)\.xml$/i.exec(name);
+      return match ? { name, num: Number(match[1]) } : null;
+    })
+    .filter((x): x is { name: string; num: number } => x !== null)
+    .filter(
+      (x) =>
+        (typeof fromSlide !== "number" || x.num >= fromSlide) &&
+        (typeof toSlide !== "number" || x.num <= toSlide)
+    )
+    .sort((a, b) => a.num - b.num);
+
+  const results: ExtractedSlideMedia[] = [];
+
+  for (const entry of slideEntries) {
+    const relPath = `ppt/slides/_rels/slide${entry.num}.xml.rels`;
+    if (!zip.files[relPath]) continue;
+    const relXml = await zip.files[relPath].async("string");
+    const imgMatches = Array.from(
+      relXml.matchAll(/Target="[^"]*?(media\/[^"]+\.(?:png|jpe?g|webp))"/gi)
+    );
+    if (imgMatches.length === 0) continue;
+
+    const images: string[] = [];
+    const seenPaths = new Set<string>();
+
+    for (const m of imgMatches) {
+      const mediaPath = `ppt/${m[1]}`;
+      if (seenPaths.has(mediaPath) || !zip.files[mediaPath]) continue;
+      seenPaths.add(mediaPath);
+
+      const bytes = await zip.files[mediaPath].async("uint8array");
+      // Skip tiny logos / bullet icons (< 2.5 KB)
+      if (bytes.byteLength < 2_500) continue;
+
+      const ext = mediaPath.split(".").pop()?.toLowerCase() ?? "png";
+      const mime =
+        ext === "jpg" || ext === "jpeg"
+          ? "image/jpeg"
+          : ext === "webp"
+            ? "image/webp"
+            : "image/png";
+      images.push(`data:${mime};base64,${uint8ToBase64(bytes)}`);
+      if (images.length >= 3) break;
+    }
+
+    if (images.length > 0) {
+      const xml = await zip.files[entry.name].async("string");
+      const slideData = extractPptxSlideData(xml, entry.num);
+      results.push({
+        slideNumber: entry.num,
+        title: slideData.title,
+        images,
+      });
+    }
+  }
+
+  return results;
+}
+
 async function parseDocx(buffer: ArrayBuffer): Promise<ParsedDocumentResult> {
   const zip = await JSZip.loadAsync(buffer);
   const docFile = zip.files["word/document.xml"];

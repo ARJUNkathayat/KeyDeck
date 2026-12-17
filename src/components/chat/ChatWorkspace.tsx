@@ -153,6 +153,7 @@ export function ChatWorkspace() {
   const dropOverlayRef = useRef<HTMLDivElement | null>(null);
   const dropRingRef = useRef<HTMLDivElement | null>(null);
   const dropToastRef = useRef<HTMLDivElement | null>(null);
+  const sessionFilesRef = useRef<Map<string, File>>(new Map());
 
   useEffect(() => {
     conversationsRef.current = conversations;
@@ -545,6 +546,7 @@ export function ChatWorkspace() {
         });
 
         await saveDocumentWithChunks(document, chunks);
+        sessionFilesRef.current.set(document.id, file);
         setAllDocuments((prev) => [document, ...prev]);
 
         if (activeConversationId) {
@@ -2097,6 +2099,10 @@ export function ChatWorkspace() {
         onToggleUnitCovered={handleToggleUnitCovered}
         onStudyRange={handleStudyRange}
         onPasteTextToComposer={(text) => setInput(text)}
+        getDocFile={(docId) => sessionFilesRef.current.get(docId)}
+        preferredProvider={preferredProvider}
+        preferredModel={preferredModel || undefined}
+        activeKeyCount={activeKeyCount}
       />
 
       <MemoryModal
