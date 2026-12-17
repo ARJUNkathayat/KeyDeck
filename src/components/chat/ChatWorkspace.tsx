@@ -7,7 +7,10 @@ import {
   AlertCircle,
   BookOpen,
   Brain,
+  Check,
   CheckCheck,
+  Copy,
+  Download,
   FileCode2,
   GraduationCap,
   Image as ImageIcon,
@@ -75,6 +78,7 @@ import {
   retrieveRelevantChunks,
   verifyCitationsAgainstChunks,
 } from "@/lib/rag/retriever";
+import { reconstructUnitsFromChunks } from "@/lib/rag/text-export";
 import { runRoutedChatStream, type StreamChatResult } from "@/lib/router/smart-router";
 import type {
   ChatMessage,
@@ -144,6 +148,7 @@ export function ChatWorkspace() {
   const [loadingModels, setLoadingModels] = useState(false);
   const [isDraggingFiles, setIsDraggingFiles] = useState(false);
   const [dropSuccessName, setDropSuccessName] = useState<string | null>(null);
+  const [quickCopiedDocId, setQuickCopiedDocId] = useState<string | null>(null);
 
   const abortRef = useRef<AbortController | null>(null);
   const bottomRef = useRef<HTMLDivElement | null>(null);
@@ -347,6 +352,36 @@ export function ChatWorkspace() {
 
   const examMode = activeConv?.studyMode === "exam-explain";
   const strictGrounding = activeConv?.strictGrounding !== false;
+
+  const handleQuickExportDoc = async (
+    doc: DocumentRecord,
+    mode: "download" | "copy"
+  ) => {
+    const chunks = await listChunksForDocuments([doc.id]);
+    const units = reconstructUnitsFromChunks(chunks);
+    const fullText = units.map((u) => u.text).join("\n\n");
+    if (!fullText.trim()) return;
+
+    if (mode === "download") {
+      const blob = new Blob([fullText], { type: "text/plain;charset=utf-8" });
+      const url = URL.createObjectURL(blob);
+      const a = document.createElement("a");
+      const baseName = doc.name.replace(/\.[^.]+$/, "");
+      a.href = url;
+      a.download = `${baseName}-full-text.txt`;
+      a.click();
+      URL.revokeObjectURL(url);
+      return;
+    }
+
+    try {
+      await navigator.clipboard.writeText(fullText);
+      setQuickCopiedDocId(doc.id);
+      setTimeout(() => setQuickCopiedDocId(null), 1800);
+    } catch {
+      // Clipboard blocked
+    }
+  };
 
   const openSyllabusDrawer = (tab: "syllabus" | "extract" = "syllabus") => {
     setSyllabusTab(tab);
@@ -1585,11 +1620,38 @@ export function ChatWorkspace() {
                   )}
                   <button
                     type="button"
+                    onClick={() => void handleQuickExportDoc(doc, "download")}
+                    className="inline-flex items-center gap-1 rounded bg-[#f7f8f8] px-2 py-0.5 text-[10px] font-medium text-[#08090a] transition hover:bg-white"
+                    title="Download entire file as one clean .txt file"
+                  >
+                    <Download className="h-2.5 w-2.5" />
+                    .txt
+                  </button>
+                  <button
+                    type="button"
+                    onClick={() => void handleQuickExportDoc(doc, "copy")}
+                    className="inline-flex items-center gap-1 rounded border border-white/[0.09] px-1.5 py-0.5 text-[10px] text-[#d6d9df] transition hover:border-white/[0.2] hover:text-white"
+                    title="Copy entire extracted text to clipboard"
+                  >
+                    {quickCopiedDocId === doc.id ? (
+                      <>
+                        <Check className="h-2.5 w-2.5 text-[#7fa68c]" />
+                        Copied
+                      </>
+                    ) : (
+                      <>
+                        <Copy className="h-2.5 w-2.5" />
+                        Copy All
+                      </>
+                    )}
+                  </button>
+                  <button
+                    type="button"
                     onClick={() => openSyllabusDrawer("extract")}
                     className="rounded border border-white/[0.09] px-1.5 py-0.5 text-[10px] text-[#8a8f98] transition hover:border-white/[0.2] hover:text-[#f7f8f8]"
-                    title="Extract & copy text in token-safe parts"
+                    title="Split in 3.5k/6.5k parts or run AI Vision on slide images"
                   >
-                    Extract Text
+                    Split / Vision
                   </button>
                 </div>
               );
@@ -1630,13 +1692,44 @@ export function ChatWorkspace() {
                         </p>
                       </div>
                     </div>
-                    <button
-                      type="button"
-                      onClick={() => openSyllabusDrawer("syllabus")}
-                      className="rounded-lg border border-white/[0.1] bg-[#141518] px-3 py-1.5 text-xs font-medium text-[#f7f8f8] transition hover:border-white/[0.2]"
-                    >
-                      Open Syllabus Map
-                    </button>
+                    <div className="flex flex-wrap items-center gap-2">
+                      <button
+                        type="button"
+                        onClick={() =>
+                          void handleQuickExportDoc(attachedDocuments[0], "download")
+                        }
+                        className="inline-flex items-center gap-1.5 rounded-lg bg-[#f7f8f8] px-3 py-1.5 text-xs font-medium text-[#08090a] transition hover:bg-white"
+                      >
+                        <Download className="h-3.5 w-3.5" />
+                        Download Full .txt
+                      </button>
+                      <button
+                        type="button"
+                        onClick={() =>
+                          void handleQuickExportDoc(attachedDocuments[0], "copy")
+                        }
+                        className="inline-flex items-center gap-1.5 rounded-lg border border-white/[0.12] bg-[#141518] px-3 py-1.5 text-xs font-medium text-[#f7f8f8] transition hover:border-white/[0.22]"
+                      >
+                        {quickCopiedDocId === attachedDocuments[0].id ? (
+                          <>
+                            <Check className="h-3.5 w-3.5 text-[#7fa68c]" />
+                            Copied All
+                          </>
+                        ) : (
+                          <>
+                            <Copy className="h-3.5 w-3.5" />
+                            Copy Full Text
+                          </>
+                        )}
+                      </button>
+                      <button
+                        type="button"
+                        onClick={() => openSyllabusDrawer("extract")}
+                        className="rounded-lg border border-white/[0.1] bg-[#141518] px-3 py-1.5 text-xs font-medium text-[#a3a8b3] transition hover:border-white/[0.2] hover:text-[#f7f8f8]"
+                      >
+                        Split / AI Vision
+                      </button>
+                    </div>
                   </div>
 
                   <div className="grid gap-2.5 sm:grid-cols-2">
