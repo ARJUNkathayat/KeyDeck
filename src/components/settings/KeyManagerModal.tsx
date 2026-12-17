@@ -71,6 +71,8 @@ export function KeyManagerModal({
   const [showInputKey, setShowInputKey] = useState(false);
   const [saving, setSaving] = useState(false);
   const [testingId, setTestingId] = useState<string | null>(null);
+  const [testingAll, setTestingAll] = useState(false);
+  const [verifiedMap, setVerifiedMap] = useState<Record<string, boolean>>({});
   const [statusMessage, setStatusMessage] = useState<{
     type: "ok" | "err";
     text: string;
@@ -191,6 +193,7 @@ export function KeyManagerModal({
         await updateKeyRecord(record.id, {
           lastError: check.error || "Verification failed",
         });
+        setVerifiedMap((prev) => ({ ...prev, [record.id]: false }));
         setStatusMessage({
           type: "err",
           text: check.error || "Verification failed.",
@@ -204,6 +207,57 @@ export function KeyManagerModal({
       });
     } finally {
       setTestingId(null);
+    }
+  };
+
+  const handleCheckAllKeys = async () => {
+    if (keys.length === 0) return;
+    setTestingAll(true);
+    setStatusMessage(null);
+    try {
+      const decrypted = await listDecryptedKeys();
+      let workingCount = 0;
+      const nextVerified: Record<string, boolean> = {};
+
+      await Promise.all(
+        decrypted.map(async (entry) => {
+          try {
+            const check = await verifyRemoteKey(entry.record.provider, entry.apiKey);
+            if (check.valid) {
+              workingCount += 1;
+              nextVerified[entry.record.id] = true;
+              await updateKeyRecord(entry.record.id, {
+                lastError: undefined,
+                cooldownUntil: null,
+              });
+            } else {
+              nextVerified[entry.record.id] = false;
+              await updateKeyRecord(entry.record.id, {
+                lastError: check.error || "Verification failed",
+              });
+            }
+          } catch {
+            nextVerified[entry.record.id] = false;
+          }
+        })
+      );
+
+      setVerifiedMap(nextVerified);
+      await onChanged();
+      setStatusMessage({
+        type: workingCount > 0 ? "ok" : "err",
+        text:
+          workingCount > 0
+            ? `Checked ${decrypted.length} key(s): ${workingCount} working. Only working providers are shown in chat.`
+            : `Checked ${decrypted.length} key(s): none passed verification.`,
+      });
+    } catch (err) {
+      setStatusMessage({
+        type: "err",
+        text: err instanceof Error ? err.message : "Failed to verify keys.",
+      });
+    } finally {
+      setTestingAll(false);
     }
   };
 
@@ -561,13 +615,30 @@ export function KeyManagerModal({
 
           {/* Saved Keys List */}
           <div>
-            <div className="mb-2.5 flex items-center justify-between">
+            <div className="mb-2.5 flex flex-wrap items-center justify-between gap-2">
               <h3 className="text-sm font-medium text-[#ECEAE4]">
                 Saved Keys ({keys.length})
               </h3>
-              <span className="text-xs text-[#6E6C64]">
-                Smart router rotates keys on 429 automatically
-              </span>
+              <div className="flex items-center gap-2.5">
+                {keys.length > 0 && (
+                  <button
+                    type="button"
+                    disabled={testingAll}
+                    onClick={() => void handleCheckAllKeys()}
+                    className="inline-flex items-center gap-1.5 rounded-lg border border-white/[0.1] bg-[#1A1A18] px-2.5 py-1 text-[11px] font-medium text-[#ECEAE4] transition hover:border-white/[0.2] hover:bg-[#22221F] disabled:opacity-50"
+                  >
+                    {testingAll ? (
+                      <Loader2 className="h-3 w-3 animate-spin" />
+                    ) : (
+                      <ShieldCheck className="h-3 w-3 text-[#7FA68C]" />
+                    )}
+                    {testingAll ? "Checking all..." : "Check All Keys"}
+                  </button>
+                )}
+                <span className="hidden text-xs text-[#6E6C64] sm:inline">
+                  Rotates on 429 automatically
+                </span>
+              </div>
             </div>
 
             {keys.length === 0 ? (
@@ -601,6 +672,11 @@ export function KeyManagerModal({
                           <span className="font-mono text-xs text-[#6E6C64]">
                             {rec.keyHint}
                           </span>
+                          {verifiedMap[rec.id] === true && (
+                            <span className="rounded bg-[#7FA68C]/15 px-1.5 py-0.5 text-[10px] font-medium text-[#95B6A0]">
+                              Working
+                            </span>
+                          )}
                           {!rec.enabled && (
                             <span className="rounded bg-[#D47A7A]/15 px-1.5 py-0.5 text-[10px] text-[#E4AAAA]">
                               Disabled

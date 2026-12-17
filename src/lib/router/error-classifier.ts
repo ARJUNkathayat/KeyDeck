@@ -4,7 +4,7 @@ export function sanitizeErrorText(raw: string): string {
   // Strip any bearer tokens or common key prefixes if echoed by an upstream service
   return raw
     .replace(/Bearer\s+[A-Za-z0-9._-]+/gi, "Bearer [REDACTED]")
-    .replace(/(AIza[0-9A-Za-z_-]{10,}|gsk_[0-9A-Za-z_-]{10,}|sk-or-v1-[0-9A-Za-z_-]{10,}|csk-[0-9A-Za-z_-]{10,})/g, "[REDACTED]")
+    .replace(/(AIza[0-9A-Za-z_-]{10,}|AQ\.[0-9A-Za-z_-]{10,}|gsk_[0-9A-Za-z_-]{10,}|sk-or-v1-[0-9A-Za-z_-]{10,}|csk-[0-9A-Za-z_-]{10,})/g, "[REDACTED]")
     .slice(0, 260);
 }
 

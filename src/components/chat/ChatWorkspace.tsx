@@ -2,6 +2,7 @@
 
 import { useCallback, useEffect, useMemo, useRef, useState } from "react";
 import Link from "next/link";
+import gsap from "gsap";
 import {
   AlertCircle,
   BookOpen,
@@ -25,6 +26,7 @@ import {
   Sparkles,
   Square,
   Trash2,
+  UploadCloud,
   X,
   Zap,
 } from "lucide-react";
@@ -136,12 +138,21 @@ export function ChatWorkspace() {
   const [modelsByProvider, setModelsByProvider] = useState<
     Partial<Record<ProviderId, ModelSpec[]>>
   >({});
+  const [workingProviders, setWorkingProviders] = useState<
+    Partial<Record<ProviderId, boolean>>
+  >({});
   const [loadingModels, setLoadingModels] = useState(false);
+  const [isDraggingFiles, setIsDraggingFiles] = useState(false);
+  const [dropSuccessName, setDropSuccessName] = useState<string | null>(null);
 
   const abortRef = useRef<AbortController | null>(null);
   const bottomRef = useRef<HTMLDivElement | null>(null);
   const conversationsRef = useRef<Conversation[]>([]);
   const isStreamingRef = useRef(false);
+  const dragCounterRef = useRef(0);
+  const dropOverlayRef = useRef<HTMLDivElement | null>(null);
+  const dropRingRef = useRef<HTMLDivElement | null>(null);
+  const dropToastRef = useRef<HTMLDivElement | null>(null);
 
   useEffect(() => {
     conversationsRef.current = conversations;
@@ -151,12 +162,86 @@ export function ChatWorkspace() {
     isStreamingRef.current = isStreaming;
   }, [isStreaming]);
 
+  useEffect(() => {
+    if (!isDraggingFiles || !dropOverlayRef.current) return;
+    const ctx = gsap.context(() => {
+      gsap.fromTo(
+        dropOverlayRef.current,
+        { opacity: 0, scale: 0.96 },
+        { opacity: 1, scale: 1, duration: 0.22, ease: "power3.out" }
+      );
+      if (dropRingRef.current) {
+        gsap.to(dropRingRef.current, {
+          scale: 1.14,
+          opacity: 0.35,
+          duration: 1.1,
+          repeat: -1,
+          yoyo: true,
+          ease: "sine.inOut",
+        });
+      }
+    });
+    return () => ctx.revert();
+  }, [isDraggingFiles]);
+
+  useEffect(() => {
+    if (!dropSuccessName || !dropToastRef.current) return;
+    const ctx = gsap.context(() => {
+      gsap.fromTo(
+        dropToastRef.current,
+        { y: 14, opacity: 0, scale: 0.95 },
+        { y: 0, opacity: 1, scale: 1, duration: 0.28, ease: "back.out(1.6)" }
+      );
+    });
+    const timer = setTimeout(() => setDropSuccessName(null), 1800);
+    return () => {
+      clearTimeout(timer);
+      ctx.revert();
+    };
+  }, [dropSuccessName]);
+
   const refreshConfiguredModels = useCallback(async (force = false) => {
     setLoadingModels(true);
     try {
       if (force) invalidateLiveModelsCache();
       const decrypted = await listDecryptedKeys();
-      const map = await loadModelsForConfiguredKeys(decrypted, force);
+      const enabledEntries = decrypted.filter((d) => d.record.enabled);
+
+      // Verify each enabled key so only genuinely working providers appear in chat routes
+      const nextWorking: Partial<Record<ProviderId, boolean>> = {};
+      await Promise.all(
+        enabledEntries.map(async (entry) => {
+          const pid = entry.record.provider;
+          try {
+            const res = await fetch("/api/keys/verify", {
+              method: "POST",
+              headers: {
+                "Content-Type": "application/json",
+                "x-byok-key": entry.apiKey,
+              },
+              body: JSON.stringify({ provider: pid }),
+            });
+            const data = (await res.json().catch(() => ({}))) as {
+              valid?: boolean;
+            };
+            if (data.valid) {
+              nextWorking[pid] = true;
+            } else if (nextWorking[pid] === undefined) {
+              nextWorking[pid] = false;
+            }
+          } catch {
+            if (nextWorking[pid] === undefined) {
+              nextWorking[pid] = false;
+            }
+          }
+        })
+      );
+      setWorkingProviders(nextWorking);
+
+      const workingEntries = enabledEntries.filter(
+        (d) => nextWorking[d.record.provider] === true
+      );
+      const map = await loadModelsForConfiguredKeys(workingEntries, force);
       setModelsByProvider(map);
     } catch {
       // Vault might be locked in passphrase mode
@@ -278,8 +363,12 @@ export function ChatWorkspace() {
     const activeSet = new Set(
       keys.filter((k) => k.enabled).map((k) => k.provider)
     );
-    return PROVIDER_ORDER.filter((p) => activeSet.has(p));
-  }, [keys]);
+    const hasChecked = Object.keys(workingProviders).length > 0;
+    return PROVIDER_ORDER.filter((p) => {
+      if (!activeSet.has(p)) return false;
+      return hasChecked ? workingProviders[p] === true : true;
+    });
+  }, [keys, workingProviders]);
 
   const selectedRouteValue =
     preferredProvider === "auto"
@@ -1086,8 +1175,118 @@ export function ChatWorkspace() {
     );
   }
 
+  const handleWorkspaceDragEnter = (e: React.DragEvent<HTMLDivElement>) => {
+    if (!e.dataTransfer?.types?.includes("Files")) return;
+    e.preventDefault();
+    e.stopPropagation();
+    dragCounterRef.current += 1;
+    setIsDraggingFiles(true);
+  };
+
+  const handleWorkspaceDragOver = (e: React.DragEvent<HTMLDivElement>) => {
+    if (!e.dataTransfer?.types?.includes("Files")) return;
+    e.preventDefault();
+    e.stopPropagation();
+    e.dataTransfer.dropEffect = "copy";
+  };
+
+  const handleWorkspaceDragLeave = (e: React.DragEvent<HTMLDivElement>) => {
+    if (!e.dataTransfer?.types?.includes("Files")) return;
+    e.preventDefault();
+    e.stopPropagation();
+    dragCounterRef.current = Math.max(0, dragCounterRef.current - 1);
+    if (dragCounterRef.current === 0) {
+      setIsDraggingFiles(false);
+    }
+  };
+
+  const handleWorkspaceDrop = (e: React.DragEvent<HTMLDivElement>) => {
+    if (!e.dataTransfer?.files?.length) {
+      dragCounterRef.current = 0;
+      setIsDraggingFiles(false);
+      return;
+    }
+    e.preventDefault();
+    e.stopPropagation();
+    dragCounterRef.current = 0;
+    setIsDraggingFiles(false);
+
+    const dropped = Array.from(e.dataTransfer.files);
+    const images = dropped.filter((f) =>
+      ["image/png", "image/jpeg", "image/webp"].includes(f.type)
+    );
+    const docs = dropped.filter(
+      (f) => !["image/png", "image/jpeg", "image/webp"].includes(f.type)
+    );
+
+    const summary =
+      dropped.length === 1 ? dropped[0].name : `${dropped.length} files`;
+    setDropSuccessName(summary);
+
+    if (images.length > 0) {
+      void handleAttachImages(images);
+    }
+    if (docs.length > 0) {
+      const dt = new DataTransfer();
+      docs.forEach((d) => dt.items.add(d));
+      void handleUploadFiles(dt.files);
+    }
+  };
+
   return (
-    <div className="flex h-dvh w-full overflow-hidden bg-[#08090a] text-[#f7f8f8]">
+    <div
+      onDragEnter={handleWorkspaceDragEnter}
+      onDragOver={handleWorkspaceDragOver}
+      onDragLeave={handleWorkspaceDragLeave}
+      onDrop={handleWorkspaceDrop}
+      className="relative flex h-dvh w-full overflow-hidden bg-[#08090a] text-[#f7f8f8]"
+    >
+      {/* GSAP Full-Screen Drag & Drop Overlay */}
+      {isDraggingFiles && (
+        <div className="pointer-events-none fixed inset-0 z-50 flex items-center justify-center bg-[#08090a]/85 backdrop-blur-md">
+          <div
+            ref={dropOverlayRef}
+            className="relative flex max-w-md flex-col items-center rounded-2xl border border-white/[0.16] bg-[#111215] px-10 py-9 text-center"
+          >
+            <div className="relative mb-5 flex h-16 w-16 items-center justify-center">
+              <div
+                ref={dropRingRef}
+                className="absolute inset-0 rounded-full border border-[#c97856]/50 bg-[#c97856]/10"
+              />
+              <div className="relative flex h-12 w-12 items-center justify-center rounded-xl border border-white/[0.12] bg-[#17181c] text-[#f7f8f8]">
+                <UploadCloud className="h-6 w-6 text-[#c97856]" />
+              </div>
+            </div>
+            <h2 className="text-base font-semibold tracking-tight text-[#f7f8f8]">
+              Drop to index into Study Deck
+            </h2>
+            <p className="mt-1.5 text-xs leading-relaxed text-[#8a8f98]">
+              Parsed, OCR&apos;d, and embedded locally in your browser — zero
+              upload cost.
+            </p>
+            <div className="mt-4 flex flex-wrap justify-center gap-1.5 font-mono text-[10px] text-[#a3a8b3]">
+              {["PPTX", "PDF", "DOCX", "TXT", "PNG / JPG"].map((ext) => (
+                <span
+                  key={ext}
+                  className="rounded border border-white/[0.09] bg-[#16171b] px-2 py-0.5"
+                >
+                  {ext}
+                </span>
+              ))}
+            </div>
+          </div>
+        </div>
+      )}
+
+      {/* GSAP Drop Confirmation Toast */}
+      {dropSuccessName && (
+        <div
+          ref={dropToastRef}
+          className="pointer-events-none fixed bottom-24 left-1/2 z-50 -translate-x-1/2 rounded-lg border border-[#7fa68c]/40 bg-[#121316] px-3.5 py-2 text-xs font-medium text-[#a8c9b2]"
+        >
+          Added <span className="text-[#f7f8f8]">{dropSuccessName}</span>
+        </div>
+      )}
       {/* Mobile Sidebar Backdrop */}
       {sidebarOpen && (
         <div
