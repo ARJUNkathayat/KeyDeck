@@ -557,10 +557,20 @@ export function ChatWorkspace() {
     );
   };
 
+  const GUEST_MAX_FILES = 2;
+
   const handleUploadFiles = async (fileList: FileList) => {
     setUploadError(null);
     const files = Array.from(fileList);
     if (files.length === 0) return;
+
+    if (activeKeyCount === 0 && allDocuments.length + files.length > GUEST_MAX_FILES) {
+      setUploadError(
+        `Guest mode allows up to ${GUEST_MAX_FILES} files total so the shared free API key stays fast for everyone. Add your own free API key in Key Manager for unlimited files.`
+      );
+      setKeyModalOpen(true);
+      return;
+    }
 
     for (const file of files) {
       try {
@@ -713,7 +723,7 @@ export function ChatWorkspace() {
       demoInfo.enabled &&
       demoInfo.remaining > 0 &&
       rawImages.length === 0 &&
-      attachedDocuments.length === 0;
+      attachedDocuments.length <= GUEST_MAX_FILES;
 
     if (activeKeyCount === 0 && !useGuestDemo) {
       setKeyModalOpen(true);

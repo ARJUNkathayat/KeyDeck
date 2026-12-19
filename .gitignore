@@ -9,3 +9,4 @@ eng.traineddata
 *.log
 .agents/
 skills-lock.json
+.data/

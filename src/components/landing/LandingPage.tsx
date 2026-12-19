@@ -38,21 +38,34 @@ const PROVIDERS = [
 
 export function LandingPage() {
   const rootRef = useRef<HTMLDivElement | null>(null);
+  const progressRef = useRef<HTMLDivElement | null>(null);
   const [previewTab, setPreviewTab] = useState<"overview" | "exam" | "vault">("overview");
+  const [top3Hit, setTop3Hit] = useState(94.4);
+  const [ocrRecall, setOcrRecall] = useState(96.4);
+  const [barWidth, setBarWidth] = useState(75);
 
   useEffect(() => {
-    const prefersReduced =
-      typeof window !== "undefined" &&
-      window.matchMedia("(prefers-reduced-motion: reduce)").matches;
-    if (prefersReduced) return;
-
     const lenis = new Lenis({
-      duration: 1.1,
+      duration: 1.05,
       easing: (t) => Math.min(1, 1.001 - Math.pow(2, -10 * t)),
       smoothWheel: true,
     });
 
-    lenis.on("scroll", ScrollTrigger.update);
+    const updateProgress = () => {
+      const el = progressRef.current;
+      if (!el) return;
+      const scrollTop = window.scrollY || document.documentElement.scrollTop;
+      const docHeight = document.documentElement.scrollHeight - window.innerHeight;
+      const pct = docHeight > 0 ? Math.min(1, Math.max(0, scrollTop / docHeight)) : 0;
+      el.style.transform = `scaleX(${pct})`;
+    };
+
+    lenis.on("scroll", () => {
+      ScrollTrigger.update();
+      updateProgress();
+    });
+    window.addEventListener("scroll", updateProgress, { passive: true });
+    updateProgress();
 
     const tick = (time: number) => {
       lenis.raf(time * 1000);
@@ -62,6 +75,7 @@ export function LandingPage() {
     ScrollTrigger.refresh();
 
     return () => {
+      window.removeEventListener("scroll", updateProgress);
       gsap.ticker.remove(tick);
       lenis.destroy();
     };
@@ -69,85 +83,134 @@ export function LandingPage() {
 
   useGSAP(
     () => {
-      const mm = gsap.matchMedia();
-      mm.add("(prefers-reduced-motion: no-preference)", () => {
-        // Hero entrance stagger
-        gsap.from("[data-hero-enter]", {
-          y: 20,
-          opacity: 0,
-          duration: 0.7,
-          stagger: 0.08,
+      // Hero entrance stagger (always plays smoothly on load)
+      gsap.fromTo(
+        "[data-hero-enter]",
+        { y: 26, opacity: 0 },
+        {
+          y: 0,
+          opacity: 1,
+          duration: 0.78,
+          stagger: 0.09,
           ease: "power3.out",
           clearProps: "transform,opacity",
-        });
+        }
+      );
 
-        // Showcase frame subtle scroll lift
+      // Showcase frame lift + subtle scale scrub
+      gsap.fromTo(
+        "[data-showcase-frame]",
+        { y: 34, opacity: 0.92, scale: 0.972 },
+        {
+          y: 0,
+          opacity: 1,
+          scale: 1,
+          ease: "power2.out",
+          scrollTrigger: {
+            trigger: "[data-showcase-frame]",
+            start: "top 95%",
+            end: "top 38%",
+            scrub: 0.65,
+          },
+        }
+      );
+
+      // Section headers gentle entrance
+      rootRef.current?.querySelectorAll("[data-section-head]").forEach((el) => {
         gsap.fromTo(
-          "[data-showcase-frame]",
-          { y: 20, scale: 0.988 },
+          el,
+          { y: 22, opacity: 0 },
           {
             y: 0,
-            scale: 1,
-            ease: "none",
+            opacity: 1,
+            duration: 0.65,
+            ease: "power2.out",
+            clearProps: "transform,opacity",
             scrollTrigger: {
-              trigger: "[data-showcase-frame]",
-              start: "top 92%",
-              end: "top 35%",
-              scrub: 0.7,
+              trigger: el,
+              start: "top 90%",
+              once: true,
             },
           }
         );
-
-        const revealGroup = (triggerSelector: string, itemSelector: string, yOffset = 22) => {
-          const triggerEl = rootRef.current?.querySelector(triggerSelector);
-          const items = rootRef.current?.querySelectorAll(itemSelector);
-          if (!triggerEl || !items?.length) return;
-
-          // If already visible or above the fold on load, reveal immediately without hiding
-          const rect = triggerEl.getBoundingClientRect();
-          if (rect.top <= window.innerHeight * 0.96) {
-            gsap.fromTo(
-              items,
-              { y: yOffset, opacity: 0 },
-              {
-                y: 0,
-                opacity: 1,
-                duration: 0.55,
-                stagger: 0.09,
-                ease: "power2.out",
-                clearProps: "transform,opacity",
-              }
-            );
-            return;
-          }
-
-          gsap.set(items, { y: yOffset, opacity: 0 });
-          ScrollTrigger.create({
-            trigger: triggerEl,
-            start: "top 96%",
-            once: true,
-            onEnter: () => {
-              gsap.to(items, {
-                y: 0,
-                opacity: 1,
-                duration: 0.58,
-                stagger: 0.09,
-                ease: "power2.out",
-                clearProps: "transform,opacity",
-              });
-            },
-          });
-        };
-
-        revealGroup("[data-bento-grid]", "[data-bento-card]", 22);
-        revealGroup("[data-split-grid]", "[data-split-panel]", 24);
-        revealGroup("[data-statement-grid]", "[data-statement-card]", 20);
-        revealGroup("[data-security-grid]", "[data-security-item]", 18);
-
-        if (typeof document !== "undefined" && document.fonts?.ready) {
-          void document.fonts.ready.then(() => ScrollTrigger.refresh());
-        }
       });
+
+      const revealGroup = (triggerSelector: string, itemSelector: string, yOffset = 26) => {
+        const triggerEl = rootRef.current?.querySelector(triggerSelector);
+        const items = rootRef.current?.querySelectorAll(itemSelector);
+        if (!triggerEl || !items?.length) return;
+
+        const rect = triggerEl.getBoundingClientRect();
+        if (rect.top <= window.innerHeight * 0.92) {
+          gsap.fromTo(
+            items,
+            { y: yOffset, opacity: 0 },
+            {
+              y: 0,
+              opacity: 1,
+              duration: 0.62,
+              stagger: 0.1,
+              ease: "power3.out",
+              clearProps: "transform,opacity",
+            }
+          );
+          return;
+        }
+
+        gsap.set(items, { y: yOffset, opacity: 0 });
+        ScrollTrigger.create({
+          trigger: triggerEl,
+          start: "top 90%",
+          once: true,
+          onEnter: () => {
+            gsap.to(items, {
+              y: 0,
+              opacity: 1,
+              duration: 0.68,
+              stagger: 0.11,
+              ease: "power3.out",
+              clearProps: "transform,opacity",
+            });
+          },
+        });
+      };
+
+      revealGroup("[data-bento-grid]", "[data-bento-card]", 28);
+      revealGroup("[data-split-grid]", "[data-split-panel]", 30);
+      revealGroup("[data-statement-grid]", "[data-statement-card]", 24);
+      revealGroup("[data-security-grid]", "[data-security-item]", 22);
+      revealGroup("[data-cta-section]", "[data-cta-item]", 22);
+
+      // Animate syllabus bar & metric counters when split grid enters view
+      const splitEl = rootRef.current?.querySelector("[data-split-grid]");
+      if (splitEl) {
+        const state = { hit: 0, ocr: 0, bar: 0 };
+        ScrollTrigger.create({
+          trigger: splitEl,
+          start: "top 85%",
+          once: true,
+          onEnter: () => {
+            gsap.to(state, {
+              hit: 94.4,
+              ocr: 96.4,
+              bar: 75,
+              duration: 1.25,
+              ease: "power3.out",
+              onUpdate: () => {
+                setTop3Hit(Number(state.hit.toFixed(1)));
+                setOcrRecall(Number(state.ocr.toFixed(1)));
+                setBarWidth(Math.round(state.bar));
+              },
+            });
+          },
+        });
+      }
+
+      if (typeof document !== "undefined" && document.fonts?.ready) {
+        void document.fonts.ready.then(() => ScrollTrigger.refresh());
+      }
+      const timer = window.setTimeout(() => ScrollTrigger.refresh(), 350);
+      return () => window.clearTimeout(timer);
     },
     { scope: rootRef }
   );
@@ -156,6 +219,12 @@ export function LandingPage() {
     <div ref={rootRef} className="min-h-screen bg-[#08090a] text-[#f7f8f8]">
       {/* Sticky Minimal Navigation */}
       <header className="sticky top-0 z-40 border-b border-white/[0.06] bg-[#08090a]/90 backdrop-blur-md">
+        <div
+          ref={progressRef}
+          aria-hidden="true"
+          className="h-[1.5px] w-full origin-left bg-[#c97856]/80"
+          style={{ transform: "scaleX(0)" }}
+        />
         <div className="mx-auto flex h-14 max-w-6xl items-center justify-between px-5 sm:px-8">
           <Link href="/" className="flex items-center gap-2.5">
             <span className="flex h-7 w-7 items-center justify-center rounded-md border border-white/[0.12] bg-[#121316] text-[#f7f8f8]">
@@ -211,14 +280,19 @@ export function LandingPage() {
       </header>
 
       {/* Hero Section */}
-      <section className="mx-auto max-w-6xl px-5 pt-16 pb-12 sm:px-8 sm:pt-24 sm:pb-16">
+      <section className="relative overflow-hidden">
+        <div
+          aria-hidden="true"
+          className="kd-hero-ambient pointer-events-none absolute -top-24 left-1/2 h-[380px] w-[720px] -translate-x-1/2 rounded-full bg-[#c97856]/[0.06] blur-[110px]"
+        />
+        <div className="relative mx-auto max-w-6xl px-5 pt-16 pb-12 sm:px-8 sm:pt-24 sm:pb-16">
         <div className="flex flex-col justify-between gap-8 lg:flex-row lg:items-end">
           <div className="max-w-2xl space-y-5">
             <div
               data-hero-enter
               className="inline-flex items-center gap-2 rounded-full border border-white/[0.09] bg-[#121316] px-3 py-1 text-[11.5px] font-medium text-[#a3a8b3]"
             >
-              <span className="h-1.5 w-1.5 rounded-full bg-[#7fa68c]" />
+              <span className="kd-pulse-dot h-1.5 w-1.5 rounded-full bg-[#7fa68c]" />
               Local-first AI workspace · Zero server key storage
             </div>
 
@@ -361,7 +435,7 @@ export function LandingPage() {
                 </div>
 
                 {/* Live Content Switcher */}
-                <div className="mx-auto max-w-2xl space-y-3 p-5 sm:p-6">
+                <div key={previewTab} className="kd-fade-up mx-auto max-w-2xl space-y-3 p-5 sm:p-6">
                   {previewTab === "overview" && (
                     <>
                       <div className="flex items-center gap-2.5">
@@ -464,17 +538,22 @@ export function LandingPage() {
             </div>
           </div>
         </div>
+        </div>
       </section>
 
-      {/* Supported Providers & Local Engines Strip */}
-      <section className="border-y border-white/[0.06] bg-[#0a0b0d] py-7">
-        <div className="mx-auto flex max-w-6xl flex-wrap items-center justify-between gap-4 px-5 sm:px-8">
-          <span className="text-xs font-medium text-[#696f7a]">
-            Works seamlessly with free API tiers &amp; browser-native AI
-          </span>
-          <div className="flex flex-wrap items-center gap-x-6 gap-y-2 text-xs font-medium text-[#9da2ac]">
-            {PROVIDERS.map((p) => (
-              <span key={p} className="transition hover:text-[#f7f8f8]">
+      {/* Supported Providers & Local Engines Marquee */}
+      <section className="overflow-hidden border-y border-white/[0.06] bg-[#0a0b0d] py-6">
+        <div className="mx-auto mb-3 max-w-6xl px-5 text-center text-[11px] font-medium uppercase tracking-[0.14em] text-[#5e646e] sm:px-8">
+          Works seamlessly with free API tiers &amp; browser-native AI
+        </div>
+        <div className="kd-marquee-wrap relative w-full overflow-hidden">
+          <div className="kd-marquee-track items-center gap-10 whitespace-nowrap text-xs font-medium text-[#9da2ac]">
+            {[...PROVIDERS, ...PROVIDERS].map((p, i) => (
+              <span
+                key={`${p}-${i}`}
+                className="inline-flex items-center gap-2.5 px-2 transition hover:text-[#f7f8f8]"
+              >
+                <span className="h-1 w-1 rounded-full bg-[#c97856]/70" />
                 {p}
               </span>
             ))}
@@ -484,7 +563,7 @@ export function LandingPage() {
 
       {/* Section 1: Capabilities Bento Grid */}
       <section id="capabilities" className="mx-auto max-w-6xl px-5 py-20 sm:px-8 sm:py-24">
-        <div id="router" className="max-w-2xl space-y-3">
+        <div id="router" data-section-head className="max-w-2xl space-y-3">
           <h2 className="text-3xl font-medium tracking-[-0.025em] text-[#f7f8f8] sm:text-4xl">
             Built for zero-loss studying on free tiers
           </h2>
@@ -500,12 +579,12 @@ export function LandingPage() {
         >
           <div
             data-bento-card
-            className="flex flex-col justify-between rounded-xl border border-white/[0.08] bg-[#0d0e11] p-5 transition duration-200 hover:-translate-y-0.5 hover:border-white/[0.16]"
+            className="kd-card-hover flex flex-col justify-between rounded-xl border border-white/[0.08] bg-[#0d0e11] p-5"
           >
             <div className="space-y-3 rounded-lg border border-white/[0.06] bg-[#08090a] p-3.5 font-mono text-[11px]">
               <div className="flex items-center justify-between text-[#8a8f98]">
                 <span>Route Queue</span>
-                <RefreshCw className="h-3.5 w-3.5 text-[#c97856]" />
+                <RefreshCw className="kd-spin-slow h-3.5 w-3.5 text-[#c97856]" />
               </div>
               <div className="space-y-1.5">
                 <div className="flex justify-between text-[#d4a756]">
@@ -598,7 +677,7 @@ export function LandingPage() {
       {/* Section 2: Split Architecture Showcase */}
       <section id="rag" className="border-t border-white/[0.06] py-20 sm:py-24">
         <div className="mx-auto max-w-6xl px-5 sm:px-8">
-          <div className="max-w-2xl space-y-3">
+          <div className="max-w-2xl space-y-3" data-section-head>
             <h2 className="text-3xl font-medium tracking-[-0.025em] text-[#f7f8f8] sm:text-4xl">
               Exam-POV study modes &amp; visual notes
             </h2>
@@ -630,7 +709,10 @@ export function LandingPage() {
                   <span className="font-mono text-[#95b6a0]">100%</span>
                 </div>
                 <div className="h-1.5 w-full overflow-hidden rounded-full bg-white/[0.08]">
-                  <div className="h-full w-3/4 bg-[#f7f8f8]" />
+                  <div
+                    className="h-full bg-[#f7f8f8] transition-[width] duration-150"
+                    style={{ width: `${barWidth}%` }}
+                  />
                 </div>
                 <div className="grid grid-cols-2 gap-2 pt-1 text-[11px] text-[#8a8f98]">
                   <div className="rounded border border-white/[0.07] bg-[#121316] p-2.5">
@@ -661,11 +743,11 @@ export function LandingPage() {
                 </div>
                 <div className="grid grid-cols-3 gap-2 font-mono text-[11px]">
                   <div className="rounded border border-white/[0.07] bg-[#121316] p-2.5 text-center">
-                    <div className="text-[#f7f8f8]">94.4%</div>
+                    <div className="text-[#f7f8f8]">{top3Hit.toFixed(1)}%</div>
                     <div className="text-[10px] text-[#696f7a]">Top-3 Hit</div>
                   </div>
                   <div className="rounded border border-white/[0.07] bg-[#121316] p-2.5 text-center">
-                    <div className="text-[#f7f8f8]">96.4%</div>
+                    <div className="text-[#f7f8f8]">{ocrRecall.toFixed(1)}%</div>
                     <div className="text-[10px] text-[#696f7a]">OCR Recall</div>
                   </div>
                   <div className="rounded border border-white/[0.07] bg-[#121316] p-2.5 text-center">
@@ -765,14 +847,14 @@ export function LandingPage() {
       </section>
 
       {/* Final CTA */}
-      <section className="border-t border-white/[0.06] py-20 text-center sm:py-24">
+      <section data-cta-section className="border-t border-white/[0.06] py-20 text-center sm:py-24">
         <div className="mx-auto max-w-xl px-5">
-          <h2 className="text-3xl font-medium tracking-[-0.03em] text-[#f7f8f8] sm:text-4xl">
+          <h2 data-cta-item className="text-3xl font-medium tracking-[-0.03em] text-[#f7f8f8] sm:text-4xl">
             Built for free tiers.
             <br />
             Ready today.
           </h2>
-          <div className="mt-6 flex items-center justify-center gap-3">
+          <div data-cta-item className="mt-6 flex items-center justify-center gap-3">
             <Link
               href="/chat"
               className="inline-flex items-center gap-2 rounded-lg bg-[#f7f8f8] px-5 py-2.5 text-sm font-medium text-[#08090a] transition hover:bg-white"
@@ -806,6 +888,9 @@ export function LandingPage() {
             <a href="#security" className="hover:text-[#f7f8f8]">
               Security
             </a>
+            <Link href="/admin" className="hover:text-[#f7f8f8]">
+              Admin
+            </Link>
             <a
               href="https://github.com/ARJUNkathayat"
               target="_blank"

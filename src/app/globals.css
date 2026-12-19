@@ -218,3 +218,109 @@ body {
 ::-webkit-scrollbar-thumb:hover {
   background: rgba(255, 255, 255, 0.22);
 }
+
+/* Landing page ambient & interactive animations */
+@keyframes kd-marquee {
+  0% {
+    transform: translate3d(0, 0, 0);
+  }
+  100% {
+    transform: translate3d(-50%, 0, 0);
+  }
+}
+
+.kd-marquee-track {
+  display: flex;
+  width: max-content;
+  animation: kd-marquee 26s linear infinite;
+}
+
+.kd-marquee-wrap:hover .kd-marquee-track {
+  animation-play-state: paused;
+}
+
+@keyframes kd-pulse-dot {
+  0%,
+  100% {
+    opacity: 1;
+    transform: scale(1);
+  }
+  50% {
+    opacity: 0.45;
+    transform: scale(0.82);
+  }
+}
+
+.kd-pulse-dot {
+  animation: kd-pulse-dot 2.2s ease-in-out infinite;
+}
+
+@keyframes kd-spin-slow {
+  from {
+    transform: rotate(0deg);
+  }
+  to {
+    transform: rotate(360deg);
+  }
+}
+
+.kd-spin-slow {
+  animation: kd-spin-slow 7s linear infinite;
+}
+
+@keyframes kd-fade-up {
+  from {
+    opacity: 0;
+    transform: translate3d(0, 12px, 0);
+  }
+  to {
+    opacity: 1;
+    transform: translate3d(0, 0, 0);
+  }
+}
+
+.kd-fade-up {
+  animation: kd-fade-up 0.45s cubic-bezier(0.16, 1, 0.3, 1) both;
+}
+
+@keyframes kd-float {
+  0%,
+  100% {
+    transform: translate3d(0, 0px, 0);
+  }
+  50% {
+    transform: translate3d(0, -6px, 0);
+  }
+}
+
+.kd-float {
+  animation: kd-float 5.5s ease-in-out infinite;
+}
+
+@keyframes kd-glow-shift {
+  0%,
+  100% {
+    opacity: 0.45;
+    transform: translate3d(-4%, 0, 0) scale(1);
+  }
+  50% {
+    opacity: 0.72;
+    transform: translate3d(4%, -2%, 0) scale(1.04);
+  }
+}
+
+.kd-hero-ambient {
+  animation: kd-glow-shift 11s ease-in-out infinite;
+}
+
+/* Scroll reveal helper (GSAP drives primary motion; CSS ensures smooth fallback) */
+.kd-card-hover {
+  transition: transform 0.25s cubic-bezier(0.16, 1, 0.3, 1),
+    border-color 0.25s ease,
+    background-color 0.25s ease;
+}
+
+.kd-card-hover:hover {
+  transform: translate3d(0, -4px, 0);
+  border-color: rgba(255, 255, 255, 0.18);
+}

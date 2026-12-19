@@ -1,5 +1,6 @@
 import type { Metadata } from "next";
 import { Inter, JetBrains_Mono, Newsreader } from "next/font/google";
+import { AnalyticsTracker } from "@/components/analytics/AnalyticsTracker";
 import "./globals.css";
 
 const inter = Inter({
@@ -47,6 +48,7 @@ export default function RootLayout({
       className={`dark ${inter.variable} ${newsreader.variable} ${jetbrainsMono.variable}`}
     >
       <body className="antialiased selection:bg-[#C97856]/25 selection:text-[#F5EFEA]">
+        <AnalyticsTracker />
         {children}
       </body>
     </html>
