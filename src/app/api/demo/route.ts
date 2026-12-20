@@ -17,11 +17,23 @@ const DemoRequestSchema = z.object({
     .array(
       z.object({
         role: z.enum(["system", "user", "assistant"]),
-        content: z.string().min(1).max(4_000),
+        content: z.string().min(1).max(20_000),
       })
     )
     .min(1)
-    .max(8),
+    .max(10)
+    .superRefine((msgs, ctx) => {
+      for (let i = 0; i < msgs.length; i += 1) {
+        const m = msgs[i];
+        if (m && m.role !== "system" && m.content.length > 4_000) {
+          ctx.addIssue({
+            code: z.ZodIssueCode.custom,
+            message: "Message too long for guest trial (max 4,000 chars).",
+            path: [i, "content"],
+          });
+        }
+      }
+    }),
 });
 
 interface DemoRouteConfig {

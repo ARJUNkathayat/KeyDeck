@@ -888,7 +888,10 @@ export function ChatWorkspace() {
               `Guest Trial: ${demoInfo.provider ?? "demo"} / ${demoInfo.model ?? "free"}...`
             );
             const demoMessages = [
-              ...priorHistory.slice(-5).map((m) => ({
+              ...(systemPrompt
+                ? [{ role: "system" as const, content: systemPrompt.slice(0, 18_000) }]
+                : []),
+              ...priorHistory.slice(-4).map((m) => ({
                 role: m.role,
                 content: m.content.slice(0, 3_500),
               })),
