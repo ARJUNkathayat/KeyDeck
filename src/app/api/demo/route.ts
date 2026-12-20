@@ -30,24 +30,34 @@ interface DemoRouteConfig {
   apiKey: string;
 }
 
-function getDemoConfig(): DemoRouteConfig | null {
+function getDemoConfigs(): DemoRouteConfig[] {
+  const routes: DemoRouteConfig[] = [];
   const geminiKey = process.env.DEMO_GEMINI_API_KEY?.trim();
   if (geminiKey) {
-    return { provider: "gemini", model: "gemini-2.5-flash-lite", apiKey: geminiKey };
+    routes.push({
+      provider: "gemini",
+      model: "gemini-3.5-flash-lite",
+      apiKey: geminiKey,
+    });
   }
   const groqKey = process.env.DEMO_GROQ_API_KEY?.trim();
   if (groqKey) {
-    return { provider: "groq", model: "llama-3.1-8b-instant", apiKey: groqKey };
+    routes.push({ provider: "groq", model: "llama-3.1-8b-instant", apiKey: groqKey });
   }
   const openRouterKey = process.env.DEMO_OPENROUTER_API_KEY?.trim();
   if (openRouterKey) {
-    return { provider: "openrouter", model: "openrouter/free", apiKey: openRouterKey };
+    routes.push({
+      provider: "openrouter",
+      model: "openrouter/free",
+      apiKey: openRouterKey,
+    });
   }
-  return null;
+  return routes;
 }
 
 export async function GET(req: Request): Promise<Response> {
-  const cfg = getDemoConfig();
+  const routes = getDemoConfigs();
+  const cfg = routes[0];
   if (!cfg) {
     return Response.json(
       { enabled: false, limit: DEMO_LIMIT_PER_DAY, remaining: 0 },
@@ -56,9 +66,6 @@ export async function GET(req: Request): Promise<Response> {
   }
 
   const ip = getClientIp(req);
-  // Peek remaining without consuming by checking reset state via a zero-cost read?
-  // checkSlidingWindowRateLimit mutates timestamps, so track demo reads separately if needed;
-  // here we return limit & enabled cleanly so GET never consumes a user's trial message.
   void ip;
   return Response.json(
     {
@@ -72,8 +79,8 @@ export async function GET(req: Request): Promise<Response> {
 }
 
 export async function POST(req: Request): Promise<Response> {
-  const cfg = getDemoConfig();
-  if (!cfg) {
+  const routes = getDemoConfigs();
+  if (routes.length === 0) {
     return Response.json(
       {
         error:
@@ -112,20 +119,35 @@ export async function POST(req: Request): Promise<Response> {
     );
   }
 
-  return relayUpstreamSse(
-    req,
-    cfg.apiKey,
-    {
-      provider: cfg.provider,
-      model: cfg.model,
-      messages: parsed.data.messages,
-      temperature: 0.4,
-      maxTokens: 1024,
-    },
-    {
-      "X-Demo-Remaining": String(rl.remaining),
-      "X-Demo-Provider": cfg.provider,
-      "X-Demo-Model": cfg.model,
+  let lastResponse: Response | null = null;
+  for (const cfg of routes) {
+    const res = await relayUpstreamSse(
+      req,
+      cfg.apiKey,
+      {
+        provider: cfg.provider,
+        model: cfg.model,
+        messages: parsed.data.messages,
+        temperature: 0.4,
+        maxTokens: 1024,
+      },
+      {
+        "X-Demo-Remaining": String(rl.remaining),
+        "X-Demo-Provider": cfg.provider,
+        "X-Demo-Model": cfg.model,
+      }
+    );
+    if (res.ok) {
+      return res;
     }
+    lastResponse = res;
+  }
+
+  return (
+    lastResponse ??
+    Response.json(
+      { error: "All configured guest demo routes failed." },
+      { status: 502, headers: { "Cache-Control": "no-store" } }
+    )
   );
 }

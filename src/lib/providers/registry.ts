@@ -52,20 +52,20 @@ export const PROVIDER_CONFIGS: Record<ProviderId, ProviderConfig> = {
     keyPlaceholder: "AIza...",
     defaultModels: [
       {
+        id: "gemini-3.5-flash-lite",
+        name: "Gemini 3.5 Flash-Lite",
+        contextWindow: 1_000_000,
+        maxOutputTokens: 8_192,
+        supportsVision: true,
+        notes: "Current default free-tier fast model + vision",
+      },
+      {
         id: "gemini-2.5-flash",
         name: "Gemini 2.5 Flash",
         contextWindow: 1_000_000,
         maxOutputTokens: 8_192,
         supportsVision: true,
         notes: "Huge context + top-tier vision for diagrams & formulas",
-      },
-      {
-        id: "gemini-2.5-flash-lite",
-        name: "Gemini 2.5 Flash-Lite",
-        contextWindow: 1_000_000,
-        maxOutputTokens: 8_192,
-        supportsVision: true,
-        notes: "Higher free-tier RPM + vision",
       },
       {
         id: "gemini-2.0-flash",
